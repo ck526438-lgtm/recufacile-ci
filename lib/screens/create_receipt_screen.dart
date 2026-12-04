@@ -112,20 +112,26 @@ class _CreateReceiptScreenState extends State<CreateReceiptScreen> {
     }
     setState(() => _saving = true);
     final state = context.read<AppState>();
-    final receipt = await state.createReceipt(Receipt(
-      number: '',
-      createdAt: DateTime.now(),
-      customerName: _customer.text,
-      items: valid.map((l) => ReceiptItem(name: l.name.text.trim(), quantity: l.quantity, unitPrice: l.unitPrice)).toList(),
-      discount: _discountValue,
-      paymentMethod: _payment,
-      note: _note.text.trim().isEmpty ? null : _note.text.trim(),
-      correctsNumber: widget.correcting?.number,
-    ));
-    if (!mounted) return;
-    Navigator.of(context).pushReplacement(
-      MaterialPageRoute(builder: (_) => ReceiptScreen(receiptId: receipt.id!, justCreated: true)),
-    );
+    try {
+      final receipt = await state.createReceipt(Receipt(
+        number: '',
+        createdAt: DateTime.now(),
+        customerName: _customer.text,
+        items: valid.map((l) => ReceiptItem(name: l.name.text.trim(), quantity: l.quantity, unitPrice: l.unitPrice)).toList(),
+        discount: _discountValue,
+        paymentMethod: _payment,
+        note: _note.text.trim().isEmpty ? null : _note.text.trim(),
+        correctsNumber: widget.correcting?.number,
+      ));
+      if (!mounted) return;
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute(builder: (_) => ReceiptScreen(receiptId: receipt.id!, justCreated: true)),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      _snack('Enregistrement impossible : $e');
+    }
   }
 
   void _snack(String msg) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));

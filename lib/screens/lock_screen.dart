@@ -22,6 +22,7 @@ class _LockScreenState extends State<LockScreen> {
   String _pin = '';
   String? _first;
   String? _error;
+  bool _checking = false;
 
   bool get _choosing => widget.onPinChosen != null;
 
@@ -38,7 +39,7 @@ class _LockScreenState extends State<LockScreen> {
   }
 
   void _tap(String d) {
-    if (_pin.length >= _length) return;
+    if (_checking || _pin.length >= _length) return;
     setState(() {
       _pin += d;
       _error = null;
@@ -46,7 +47,7 @@ class _LockScreenState extends State<LockScreen> {
     if (_pin.length == _length) _submit();
   }
 
-  void _submit() {
+  Future<void> _submit() async {
     if (_choosing) {
       if (_first == null) {
         setState(() {
@@ -64,12 +65,16 @@ class _LockScreenState extends State<LockScreen> {
       }
       return;
     }
-    if (context.read<AppState>().security.verifyPin(_pin)) {
+    setState(() => _checking = true);
+    final ok = await context.read<AppState>().security.verifyPin(_pin);
+    if (!mounted) return;
+    if (ok) {
       widget.onUnlocked?.call();
     } else {
       setState(() {
         _pin = '';
         _error = 'Code incorrect';
+        _checking = false;
       });
     }
   }

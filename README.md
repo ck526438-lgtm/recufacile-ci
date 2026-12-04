@@ -49,23 +49,35 @@ Lien direct, toujours vers la dernière version :
 3. Créer une release avec le tag `vX.Y.Z` : l'APK et l'AAB y sont ajoutés automatiquement.
    Les utilisateurs voient un bandeau « Nouvelle version disponible » dans l'app.
 
-### Signature (obligatoire pour les mises à jour)
+### Signature (nécessaire pour les mises à jour)
 Secrets du dépôt (*Settings → Secrets and variables → Actions*) :
 `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`.
-Sans eux, l'APK est signé avec une clé de debug temporaire. **Gardez une copie du fichier .jks** :
-sans lui, impossible de publier une mise à jour (y compris sur le Play Store).
+
+- `KEYSTORE_BASE64` : contenu du fichier `.jks` encodé en base64
+  (`base64 -w0 mon-keystore.jks > keystore.b64`).
+- La CI vérifie le keystore et l'alias ; si les valeurs sont incohérentes, elle signe en
+  debug et l'indique clairement dans les logs.
+- Un tag `v*` n'est publié **que** si la signature release est valide : cela évite de
+  diffuser un APK qui ne pourrait pas remplacer l'application installée.
+- **Gardez une copie du fichier .jks** : sans lui, impossible de publier une mise à jour
+  (y compris sur le Play Store).
 
 ## 🛠️ Développement
 
-Prérequis : Flutter 3.29+, Android SDK et Python 3.
+Prérequis : Flutter 3.29+ et Android SDK. Les dossiers natifs `android/` et `ios/`
+sont versionnés : aucune génération ni script de patch n'est nécessaire.
 
 ```bash
 git clone https://github.com/ck526438-lgtm/recufacile-ci.git
 cd recufacile-ci
-bash tool/setup_platforms.sh   # génère android/ et ios/ + nom, biométrie, icône
+flutter pub get
 flutter run
 flutter test
 ```
+
+La CI exécute `flutter analyze`, `flutter test`, puis construit l'APK et l'AAB à chaque
+push. Aucun secret n'est requis pour les builds de PR ; la signature ne concerne que les
+releases.
 
 ## 🧱 Architecture
 
@@ -85,9 +97,9 @@ lib/
 |---|---|
 | Application | Flutter / Dart |
 | Base locale | SQLite (`sqflite`) |
-| PDF | `pdf` + `printing` |
+| PDF | `pdf` + `printing` (ticket 80 mm, pagination automatique) |
 | Partage | `share_plus` (Android Share) |
-| Serveur | **Aucun** pour la v1 |
+| Serveur | **Aucun** |
 
 ## 💚 Engagements
 

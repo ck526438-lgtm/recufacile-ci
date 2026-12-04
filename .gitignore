@@ -11,9 +11,11 @@ build/
 .vscode/
 .DS_Store
 
-# Dossiers natifs générés par tool/setup_platforms.sh
-/android/
-/ios/
+# Signature Android (ne jamais versionner)
+android/key.properties
+android/app/*.jks
+android/app/*.keystore
+android/local.properties
 
 # Divers
 *.apk

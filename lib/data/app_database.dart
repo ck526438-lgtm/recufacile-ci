@@ -117,23 +117,48 @@ class AppDatabase {
         await txn.insert('receipt_items', item.toMap(id));
       }
       if (receipt.correctsNumber != null) {
-        await txn.update(
+        final updated = await txn.update(
           'receipts',
           {'status': ReceiptStatus.corrige.name, 'corrected_by': number},
-          where: 'number = ?',
-          whereArgs: [receipt.correctsNumber],
+          where: 'number = ? AND status = ?',
+          whereArgs: [receipt.correctsNumber, ReceiptStatus.valide.name],
         );
+        if (updated == 0) {
+          throw StateError('Le reçu ${receipt.correctsNumber} ne peut plus être corrigé.');
+        }
       }
       return receipt.copyWith(id: id);
     });
   }
 
-  Future<void> cancelReceipt(int id, {String? reason}) => db.update(
+  /// Annule un reçu valide. Si ce reçu était une correction, l'original
+  /// redevient valide (sinon il resterait « Corrigé » sans remplaçant).
+  Future<void> cancelReceipt(int id, {String? reason}) {
+    return db.transaction((txn) async {
+      final rows = await txn.query(
         'receipts',
-        {'status': ReceiptStatus.annule.name, if (reason != null && reason.isNotEmpty) 'note': reason},
+        columns: ['number', 'corrects_number'],
         where: 'id = ? AND status = ?',
         whereArgs: [id, ReceiptStatus.valide.name],
       );
+      if (rows.isEmpty) return;
+      await txn.update(
+        'receipts',
+        {'status': ReceiptStatus.annule.name, if (reason != null && reason.isNotEmpty) 'note': reason},
+        where: 'id = ?',
+        whereArgs: [id],
+      );
+      final original = rows.first['corrects_number'] as String?;
+      if (original != null) {
+        await txn.update(
+          'receipts',
+          {'status': ReceiptStatus.valide.name, 'corrected_by': null},
+          where: 'number = ? AND status = ? AND corrected_by = ?',
+          whereArgs: [original, ReceiptStatus.corrige.name, rows.first['number']],
+        );
+      }
+    });
+  }
 
   Future<Receipt?> getReceipt(int id) async {
     final rows = await db.query('receipts', where: 'id = ?', whereArgs: [id]);
@@ -263,10 +288,18 @@ class AppDatabase {
       await txn.delete('receipts');
       await txn.delete('products');
       await txn.delete('merchant');
-      await txn.update('counters', {'value': 0});
+      await txn.update('counters', {'value': 0}, where: 'key = ?', whereArgs: ['receipt']);
     });
   }
 
   Future<String> get path async => db.path;
+
+  /// Force l'écriture du journal WAL dans le fichier principal avant une
+  /// sauvegarde, pour exporter une base cohérente.
+  Future<String> pathForBackup() async {
+    await db.rawQuery('PRAGMA wal_checkpoint(FULL)');
+    return db.path;
+  }
+
   Future<void> close() => db.close();
 }

@@ -34,6 +34,12 @@ class ShareService {
   static Future<void> printOrSave(Receipt r, Merchant m) =>
       Printing.layoutPdf(name: 'Recu_${r.number}', onLayout: (_) => PdfService.build(r, m));
 
+  /// Exporter le PDF vers Fichiers, Drive, e-mail… via la feuille de partage.
+  static Future<void> exportPdf(Receipt r, Merchant m) async {
+    final bytes = await PdfService.build(r, m);
+    await Printing.sharePdf(bytes: bytes, filename: 'Recu_${r.number}.pdf');
+  }
+
   /// Sauvegarde : exporte une copie de la base de données locale.
   static Future<void> exportBackup(String dbPath) async {
     final stamp = DateTime.now().toIso8601String().substring(0, 10);

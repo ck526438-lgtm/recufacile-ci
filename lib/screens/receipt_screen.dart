@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../models/models.dart';
-import '../services/pdf_service.dart';
 import '../services/share_service.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
@@ -138,12 +137,20 @@ class _ReceiptScreenState extends State<ReceiptScreen> {
                   ]),
                 ),
                 Expanded(
-                  child: r == null
+                  child: snap.connectionState == ConnectionState.waiting
                       ? const Center(child: CircularProgressIndicator(color: Colors.white))
-                      : SingleChildScrollView(
-                          padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
-                          child: _ReceiptTicket(receipt: r, merchant: m),
-                        ),
+                      : r == null
+                          ? const Center(
+                              child: Text(
+                                'Reçu introuvable.\nIl a peut-être été supprimé avec les données.',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(color: Colors.white),
+                              ),
+                            )
+                          : SingleChildScrollView(
+                              padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
+                              child: _ReceiptTicket(receipt: r, merchant: m),
+                            ),
                 ),
                 if (r != null)
                   Padding(
@@ -159,12 +166,8 @@ class _ReceiptScreenState extends State<ReceiptScreen> {
                       RoundIconButton(
                         icon: Icons.download_outlined,
                         size: 56,
-                        tooltip: 'Enregistrer sur le téléphone',
-                        onTap: () => _run(() async {
-                          final messenger = ScaffoldMessenger.of(context);
-                          final File f = await PdfService.saveToDevice(r, m);
-                          messenger.showSnackBar(SnackBar(content: Text('PDF enregistré : ${f.uri.pathSegments.last}')));
-                        }),
+                        tooltip: 'Exporter le PDF',
+                        onTap: () => _run(() => ShareService.exportPdf(r, m)),
                       ),
                       const SizedBox(width: 10),
                       Expanded(

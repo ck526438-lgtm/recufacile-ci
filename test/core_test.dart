@@ -89,6 +89,25 @@ void main() {
       expect(await db.salesTotal(now, now.add(const Duration(days: 1))), 12000);
     });
 
+    test('annuler une correction rétablit le reçu original', () async {
+      final a = await db.insertReceipt(draft());
+      final b = await db.insertReceipt(draft(discount: 1000, corrects: a.number));
+      expect((await db.getReceipt(a.id!))!.status, ReceiptStatus.corrige);
+      await db.cancelReceipt(b.id!);
+      final old = await db.getReceipt(a.id!);
+      expect(old!.status, ReceiptStatus.valide);
+      expect(old.correctedBy, isNull);
+    });
+
+    test('une correction ne peut pas remplacer un reçu déjà annulé', () async {
+      final a = await db.insertReceipt(draft());
+      await db.cancelReceipt(a.id!);
+      expect(
+        () => db.insertReceipt(draft(corrects: a.number)),
+        throwsA(isA<StateError>()),
+      );
+    });
+
     test('recherche et filtres', () async {
       await db.insertReceipt(draft(pay: PaymentMethod.wave));
       await db.insertReceipt(draft(pay: PaymentMethod.orangeMoney));

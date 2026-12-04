@@ -17,11 +17,64 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await initializeDateFormatting('fr_FR');
   SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(statusBarColor: Colors.transparent));
-  final prefs = await SharedPreferences.getInstance();
-  final db = await AppDatabase.open();
-  final state = AppState(db, SecurityService(prefs), prefs);
-  await state.load();
-  runApp(ChangeNotifierProvider.value(value: state, child: const RecuFacileApp()));
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    final db = await AppDatabase.open();
+    final state = AppState(db, SecurityService(prefs), prefs);
+    await state.load();
+    runApp(ChangeNotifierProvider.value(value: state, child: const RecuFacileApp()));
+  } catch (e) {
+    runApp(_StartupErrorApp(message: '$e'));
+  }
+}
+
+/// Affiché si la base locale ou les préférences sont illisibles, au lieu
+/// d'un écran noir silencieux.
+class _StartupErrorApp extends StatelessWidget {
+  const _StartupErrorApp({required this.message});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      debugShowCheckedModeBanner: false,
+      theme: AppTheme.light(),
+      home: Scaffold(
+        body: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(28),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Icon(Icons.error_outline, size: 56, color: AppColors.danger),
+                const SizedBox(height: 16),
+                const Text(
+                  'Impossible de démarrer ReçuFacile CI',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 10),
+                const Text(
+                  'Fermez puis rouvrez l\'application. Si le problème persiste, '
+                  'réinstallez-la : vos données sont peut-être endommagées.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: AppColors.muted),
+                ),
+                const SizedBox(height: 18),
+                SelectableText(
+                  message,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 12, color: AppColors.muted),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class RecuFacileApp extends StatelessWidget {

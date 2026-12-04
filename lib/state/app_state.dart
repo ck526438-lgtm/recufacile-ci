@@ -1,6 +1,8 @@
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite/sqflite.dart';
 
@@ -64,30 +66,86 @@ class AppState extends ChangeNotifier {
     _changed();
   }
 
+  /// Efface les données de l'application : base, catalogue, logo, PDF
+  /// générés, code PIN et caches. Action déclenchée uniquement par
+  /// « Supprimer mes données », après confirmation.
   Future<void> wipeAll() async {
     await _db.wipeAll();
     await security.removePin();
+    await prefs.remove('update_latest');
+    await prefs.remove('update_last_check');
+    try {
+      final docs = await getApplicationDocumentsDirectory();
+      final recus = Directory(p.join(docs.path, 'recus'));
+      if (recus.existsSync()) recus.deleteSync(recursive: true);
+      for (final entity in Directory(docs.path).listSync()) {
+        if (entity is File && p.basename(entity.path).startsWith('logo_')) {
+          entity.deleteSync();
+        }
+      }
+    } catch (_) {
+      // Le nettoyage des fichiers ne doit pas empêcher la remise à zéro.
+    }
     merchant = null;
     products = [];
     _changed();
   }
 
   /// Restaure une sauvegarde (.db) après vérification de sa structure.
+  /// L'ancienne base est mise de côté puis remise en place si l'opération
+  /// échoue, pour ne jamais laisser l'application sans base utilisable.
   Future<bool> restoreBackup(String sourcePath) async {
+    final target = await _db.path;
+    if (p.equals(p.absolute(sourcePath), p.absolute(target))) return false;
+    final tmp = '$target.restore';
+    final previous = '$target.pre-restore';
+    var closed = false;
+
     try {
       final probe = await openReadOnlyDatabase(sourcePath);
-      final tables = await probe.rawQuery("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('receipts','merchant')");
+      final tables = await probe.rawQuery(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('receipts','merchant','receipt_items','counters')",
+      );
       await probe.close();
-      if (tables.length < 2) return false;
-      final target = await _db.path;
+      if (tables.length < 4) return false;
+
+      await File(sourcePath).copy(tmp);
       await _db.close();
-      await File(sourcePath).copy(target);
-      _db = await AppDatabase.open(path: target);
+      closed = true;
+      if (await File(previous).exists()) await File(previous).delete();
+      await File(target).rename(previous);
+      try {
+        await File(tmp).rename(target);
+        _db = await AppDatabase.open(path: target);
+      } catch (_) {
+        await _restorePrevious(target, previous);
+        rethrow;
+      }
       await load();
       _changed();
+      if (await File(previous).exists()) await File(previous).delete();
       return true;
     } catch (_) {
+      if (await File(tmp).exists()) {
+        try {
+          await File(tmp).delete();
+        } catch (_) {}
+      }
+      if (closed) {
+        try {
+          if (!await File(target).exists()) await _restorePrevious(target, previous);
+          _db = await AppDatabase.open(path: target);
+        } catch (_) {
+          // L'appelant reçoit false ; les fichiers restent récupérables.
+        }
+      }
       return false;
     }
+  }
+
+  static Future<void> _restorePrevious(String target, String previous) async {
+    if (!await File(previous).exists()) return;
+    if (await File(target).exists()) await File(target).delete();
+    await File(previous).rename(target);
   }
 }

@@ -173,7 +173,7 @@ class _ShopScreenState extends State<ShopScreen> {
               icon: Icons.cloud_upload_outlined,
               title: 'Exporter une sauvegarde',
               subtitle: 'Envoyer le fichier vers Drive, WhatsApp, e-mail…',
-              onTap: () async => ShareService.exportBackup(await state.db.path),
+              onTap: () async => ShareService.exportBackup(await state.db.pathForBackup()),
             ),
             _Tile(
               icon: Icons.restore,
