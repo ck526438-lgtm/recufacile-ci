@@ -28,14 +28,18 @@ jobs:
           cache: true
 
       - name: Préparer la clé de signature
+        id: signing
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          if [ -z "$KEYSTORE_BASE64" ]; then
-            echo "::warning::Secrets de signature absents : APK signé avec une clé de debug temporaire (les mises à jour ne s'installeront pas par-dessus)."
+          set -euo pipefail
+          rm -f android/key.properties android/app/upload.jks
+          echo "ready=false" >> "$GITHUB_OUTPUT"
+          if [ -z "${KEYSTORE_BASE64:-}" ] || [ -z "${KEYSTORE_PASSWORD:-}" ] || [ -z "${KEY_ALIAS:-}" ]; then
+            echo "::warning::Secrets de signature absents : APK signé avec une clé de debug temporaire."
             exit 0
           fi
           # Tolère les erreurs de copier-coller : « NOM=valeur », espaces, retours à la ligne.
@@ -46,23 +50,51 @@ jobs:
           [ -z "$ALIAS" ] && ALIAS=recufacile
           [ -z "$KEY_PASS" ] && KEY_PASS="$STORE_PASS"
           mkdir -p android/app
-          printf '%s' "$KEYSTORE_BASE64" | sed -E 's/^[[:space:]]*KEYSTORE_BASE64=//' | tr -d ' \r\n\t' | base64 -d > android/app/upload.jks || {
-            echo "::error::KEYSTORE_BASE64 n'est pas un base64 valide : recopiez tout le contenu de KEYSTORE_BASE64.txt."; exit 1; }
-          # Essaie toutes les combinaisons (secrets inversés entre eux, alias par défaut).
-          OK=""
-          for P in "$STORE_PASS" "$KEY_PASS" "$ALIAS"; do
+          if ! printf '%s' "$KEYSTORE_BASE64" |
+            sed -E 's/^[[:space:]]*KEYSTORE_BASE64=//' |
+            tr -d ' \r\n\t' |
+            base64 --decode > android/app/upload.jks; then
+            rm -f android/app/upload.jks
+            echo "::warning::KEYSTORE_BASE64 n'est pas un base64 valide : APK signé avec une clé de debug temporaire."
+            exit 0
+          fi
+          FOUND=""
+          for SP in "$STORE_PASS" "$KEY_PASS"; do
             for A in "$ALIAS" recufacile; do
-              if [ -n "$P" ] && keytool -list -keystore android/app/upload.jks -storepass "$P" -alias "$A" >/dev/null 2>&1; then
-                STORE_PASS="$P"; KEY_PASS="$P"; ALIAS="$A"; OK=1; break 2
+              if [ -n "$SP" ] && keytool -list -keystore android/app/upload.jks -storepass "$SP" -alias "$A" >/dev/null 2>&1; then
+                STORE_PASS="$SP"; ALIAS="$A"; FOUND=1; break 2
               fi
             done
           done
-          if [ -z "$OK" ]; then
-            echo "::error::Clé de signature illisible : le mot de passe ne correspond pas. Recopiez dans KEYSTORE_PASSWORD et KEY_PASSWORD uniquement la valeur après le signe = dans autres-secrets.txt."
-            exit 1
+          if [ -z "$FOUND" ]; then
+            rm -f android/app/upload.jks
+            echo "::warning::Keystore, mot de passe ou alias invalide : APK signé avec une clé de debug temporaire."
+            exit 0
+          fi
+          KEY_OK=""
+          for KP in "$KEY_PASS" "$STORE_PASS"; do
+            if [ -n "$KP" ] && keytool -exportcert -rfc -keystore android/app/upload.jks -storepass "$STORE_PASS" -keypass "$KP" -alias "$ALIAS" >/dev/null 2>&1; then
+              KEY_PASS="$KP"; KEY_OK=1; break
+            fi
+          done
+          if [ -z "$KEY_OK" ]; then
+            rm -f android/app/upload.jks
+            echo "::warning::Mot de passe de la clé invalide : APK signé avec une clé de debug temporaire."
+            exit 0
           fi
           echo "✓ Clé de signature valide (alias $ALIAS)"
           printf 'storePassword=%s\nkeyPassword=%s\nkeyAlias=%s\nstoreFile=upload.jks\n' "$STORE_PASS" "$KEY_PASS" "$ALIAS" > android/key.properties
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+
+      - name: Vérifier la signature avant publication
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          SIGNING_READY: ${{ steps.signing.outputs.ready }}
+        run: |
+          if [ "$SIGNING_READY" != "true" ]; then
+            echo "::error::Publication refusée : configurez KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS et KEY_PASSWORD avec un keystore cohérent."
+            exit 1
+          fi
 
       - name: Générer les plateformes natives
         run: bash tool/setup_platforms.sh
